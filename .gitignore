@@ -6,3 +6,6 @@ data/
 .DS_Store
 instance/
 *.db
+# Uploaded profile pictures
+static/uploads/*
+!static/uploads/.gitkeep

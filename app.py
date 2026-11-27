@@ -10,6 +10,7 @@ from forms import RegisterForm, LoginForm
 from models import db, User, Student
 
 import os
+from werkzeug.utils import secure_filename
 
 # Step 3: Initialize Flask app with instance-relative config
 app = Flask(__name__, instance_relative_config=True)
@@ -80,7 +81,13 @@ def register():
             return redirect(url_for('register'))
 
         hashed_pw = generate_password_hash(form.password.data)
-        user = User(email=form.email.data, password=hashed_pw)
+
+        user = User(
+            email=form.email.data,
+            password=hashed_pw,
+            role='viewer'
+)
+
         db.session.add(user)
         db.session.commit()
 
@@ -119,6 +126,45 @@ def logout():
     flash("You have been logged out.")
     return redirect(url_for('home'))
 
+# Profile management
+@app.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    if request.method == 'POST':
+        display_name = request.form.get('display_name', '').strip()
+        profile_image = request.files.get('profile_image')
+
+        if not display_name:
+            flash("Please enter a display name.")
+            return redirect(url_for('profile'))
+
+        if profile_image and profile_image.filename:
+            filename = secure_filename(profile_image.filename)
+            extension = os.path.splitext(filename)[1].lower()
+
+            allowed_extensions = ['.jpg', '.jpeg', '.png']
+            allowed_mimetypes = ['image/jpeg', 'image/png']
+
+            if extension not in allowed_extensions or profile_image.mimetype not in allowed_mimetypes:
+                flash("Only JPG, JPEG, and PNG images are allowed.")
+                return redirect(url_for('profile'))
+
+            unique_filename = f"user_{current_user.id}{extension}"
+
+            upload_path = os.path.join(
+                app.root_path, 'static', 'uploads', unique_filename
+            )
+
+            profile_image.save(upload_path)
+            current_user.image_filename = unique_filename
+
+        current_user.display_name = display_name
+        db.session.commit()
+
+        flash("Profile updated successfully!")
+        return redirect(url_for('profile'))
+
+    return render_template('profile.html', user=current_user)
 
 # Display all students
 @app.route('/students')
@@ -132,6 +178,10 @@ def students():
 @app.route('/add-student', methods=['POST'])
 @login_required
 def add_student():
+    if current_user.role != 'admin':
+        flash("You do not have permission to add students.")
+        return redirect(url_for('students'))
+
     name = request.form['name']
     email = request.form['email']
 
@@ -139,6 +189,7 @@ def add_student():
     db.session.add(student)
     db.session.commit()
 
+    flash("Student added successfully!")
     return redirect(url_for('students'))
 
 
@@ -146,10 +197,15 @@ def add_student():
 @app.route('/delete-student/<int:id>')
 @login_required
 def delete_student(id):
+    if current_user.role != 'admin':
+        flash("You do not have permission to delete students.")
+        return redirect(url_for('students'))
+
     student = Student.query.get_or_404(id)
     db.session.delete(student)
     db.session.commit()
 
+    flash("Student deleted successfully!")
     return redirect(url_for('students'))
 
 
